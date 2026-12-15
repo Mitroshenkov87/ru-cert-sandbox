@@ -1,0 +1,387 @@
+#!/bin/sh
+# ru-cert-sandbox: run Chrome/Chromium in a bubblewrap sandbox whose private NSS
+# store trusts the Russian Trusted Root CA. System and main browser are never touched.
+# License: MIT (see LICENSE).
+set -eu
+
+VERSION=0.2.0
+ROOT_URL=https://gu-st.ru/content/lending/russian_trusted_root_ca_pem.crt
+SUB_URL=https://gu-st.ru/content/lending/russian_trusted_sub_ca_pem.crt
+SUB24_URL1=http://nuc-cdp.digital.gov.ru/cdp/subca_ssl_rsa2024.crt
+SUB24_URL2=http://nuc-cdp.voskhod.ru/cdp/subca_ssl_rsa2024.crt
+ROOT_FP=D26D2D0231B7C39F92CC738512BA54103519E4405D68B5BD703E9788CA8ECF31
+SUB_FP=BBBDE2103E790B999EC62BD03CF625A5A2E7C316E10AFE6A490EEDEAD8B3FD9B
+SUB24_FP=2155785036C900DBB5F1BB2A1569C80C55595BD6BF94867A29BBDDBC7D88A3F2
+ROOT_NICK="Russian Trusted Root CA"
+SUB_NICK="Russian Trusted Sub CA"
+SUB24_NICK="Russian Trusted Sub CA 2024"
+
+# Pinned Russian Trusted Sub CA (2024), embedded because its CDP often refuses non-Russian IPs.
+SUB24_EMBEDDED='
+-----BEGIN CERTIFICATE-----
+MIIG6DCCBNCgAwIBAgICEAUwDQYJKoZIhvcNAQELBQAwcDELMAkGA1UEBhMCUlUx
+PzA9BgNVBAoMNlRoZSBNaW5pc3RyeSBvZiBEaWdpdGFsIERldmVsb3BtZW50IGFu
+ZCBDb21tdW5pY2F0aW9uczEgMB4GA1UEAwwXUnVzc2lhbiBUcnVzdGVkIFJvb3Qg
+Q0EwHhcNMjQwNzE1MTI1MDQxWhcNMjkwNzE5MTI1MDQxWjBvMQswCQYDVQQGEwJS
+VTE/MD0GA1UECgw2VGhlIE1pbmlzdHJ5IG9mIERpZ2l0YWwgRGV2ZWxvcG1lbnQg
+YW5kIENvbW11bmljYXRpb25zMR8wHQYDVQQDDBZSdXNzaWFuIFRydXN0ZWQgU3Vi
+IENBMIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEA1j0rkZECOt1S8o7I
+JY+4YKAxuEa5xaHKHXT2EpkuC/0krqMOjUy2oPIRNgR5g8X0Jl6jamxeGLc4Q1tf
+ju6or9oSRYThIUhRsFDQNBiBBEXoBgWxTfiKB2eyT97+pz5TBtBiRCPaLGRHYLRb
+9Jz2HkJlxbtNPjtDrF5DPHym+mZ1M1z3hIQYAqJwLpsEBnsw/VxWMlxqHoeewd0h
+uJMd71KQ5vOKlz7KrIZ6EobNNa6wItuvsfj3kYCK7O78uLHGXXFxdr8Hae9lMUmC
+8F7AFwa+bO1LRlTlqW7rE3rLf+jj70N01N8T3o22v14YBaFBWQWncAVYD2JuL3tH
+252+kdNOERf1fLbLRigJAbd+hOhWYlNf963TFDgnNPliHNIW72SygVBnI2V3JwO1
+dp1hVKpK/zt8ziGdHW4gmOLTsH50YKdR4jNqUgQv4wASlKn9OpN6zHYc5G8h86fY
+BM+zxE5ikGI+I/vIqBuI0eaDU92AWN/YjFLpu8tMu9kLRSCf1vug6FIfDPWVo7iP
+ac/SI2v8jnnpaW7ph/Pz3WkzaG7ZZJsfFs+8dploWc6LOoDtbFBhMdGMxu024msC
+0PSjZb5ODXPIaO2NsA7fMiAtZcoK6anTUJh4zOP/stA9qsJGNxdrEmiPXSmBZY/N
+Y0wkZgZ6JTDhw7038bPvctkblJkCAwEAAaOCAYswggGHMB0GA1UdDgQWBBR3Pdk5
+r0K93FvKduru/c4+YSkwXzAfBgNVHSMEGDAWgBTh0YHlzlpfBKrS6badZrHF+qws
+hzAOBgNVHQ8BAf8EBAMCAYYwEgYDVR0TAQH/BAgwBgEB/wIBADCBmAYIKwYBBQUH
+AQEEgYswgYgwQAYIKwYBBQUHMAKGNGh0dHA6Ly9udWMtY2RwLnZvc2tob2QucnUv
+Y2RwL3Jvb3RjYV9zc2xfcnNhMjAyMi5jcnQwRAYIKwYBBQUHMAKGOGh0dHA6Ly9u
+dWMtY2RwLmRpZ2l0YWwuZ292LnJ1L2NkcC9yb290Y2Ffc3NsX3JzYTIwMjIuY3J0
+MIGFBgNVHR8EfjB8MDqgOKA2hjRodHRwOi8vbnVjLWNkcC52b3NraG9kLnJ1L2Nk
+cC9yb290Y2Ffc3NsX3JzYTIwMjIuY3JsMD6gPKA6hjhodHRwOi8vbnVjLWNkcC5k
+aWdpdGFsLmdvdi5ydS9jZHAvcm9vdGNhX3NzbF9yc2EyMDIyLmNybDANBgkqhkiG
+9w0BAQsFAAOCAgEAmsINXtQ7wwUWvIeOr80MdJS/5G4xhyZOVEmeUorThquT672y
+cCg3XCxc4fwbiZqSSbBqntQ7RtiTAKMYMvBageKoVHbzz+R4jX01tKcTx8cDePrz
+dJ73bLNUorE7RU9QsW4KyiUeRmjMDV23AUlEvuQFTwgkHXvbac1BBdPn9CrssQuF
+5EGohZKcQPFiAAc4SHbRNhlr7uAwgpc/erzI9EAcvA6BVAXcVKoeGpV01uexUgZ6
+St5RP9UmDWNA7T4yVXWJ233N0Q8bl+6AswINQ3PosPu6yQQHQjr65YS06epK+AeI
+6j+oGR4xI7EhTQhQvaobnGmX/8QQ7XDRYCP2HXYxiffnn/CfZ/BVyKLYeY1ZipjE
+nzqdQIC2+Q3WtY8jsVRQMP38WFRmtsIt5snehnPTs5bKGVIcYzj3o3Ex/K7agEz0
+zAJ0JR5ivXZOvNkT0g9x1v+S1IkU3e/nX1a+tpRquMtnHX0L2lXArNHUbaOO9EJt
+d57WaIpofV5cVhhwShOgAuBc9UMJF3/n4t4RKiPxtsK8P67gcmphMhslj7AMYrYM
+ej2NvQZY4m3ub3CPC/PrTjDONvb+8g5xrKtxBjYqC74HSB4dg9G3WimSDUuP2Su6
+G2y2TUeyJuCvCLz289VoO0vg7cNdMobE3KCqAiiNhN2VBFxHAUKmUoRcRdw=
+-----END CERTIFICATE-----
+'
+
+DESKTOP_ICON=0
+BROWSER=""
+PROFILE=default
+BASE="${XDG_DATA_HOME:-${HOME}/.local/share}/ru-cert-sandbox"
+
+die() { printf 'ru-cert-sandbox: %s\n' "$*" >&2; exit 1; }
+log() { printf '%s\n' "$*"; }
+
+usage() {
+  cat <<EOF
+ru-cert-sandbox $VERSION
+Usage: ru-cert-sandbox [options] COMMAND [ARGS]
+Commands:
+  install          create the sandbox and import verified certificates
+  open [URL]       launch the sandboxed browser
+  update-certs     re-download, verify fingerprints, refresh the store
+  status           show sandbox path, browser and imported certificates
+  check HOST[:PORT] verify a site's certificate against the sandbox store only
+  uninstall        delete the sandbox profile, menu entry and icon
+  remove           ask for confirmation, then uninstall (used by the menu)
+Options:
+  --browser chrome|chromium   (default: autodetect)
+  --profile NAME              (default: default)
+  --home DIR                  (default: ~/.local/share/ru-cert-sandbox)
+  --desktop-icon              with install: also put a launcher on the Desktop
+Environment:
+  RCS_SUBCA2024_FILE  local copy of the 2024 Sub CA instead of the embedded one
+  RCS_SUBCA2024_CDP=1 try downloading the 2024 Sub CA from the official CDP first
+                      (falls back to the embedded copy); all sources are fingerprint-checked
+EOF
+}
+
+need() {
+  for c in "$@"; do
+    command -v "$c" >/dev/null 2>&1 || die "missing dependency '$c' ($(hint "$c"))"
+  done
+}
+hint() {
+  case $1 in
+    bwrap) echo "install bubblewrap" ;;
+    certutil) echo "install libnss3-tools (Debian/Ubuntu) or nss-tools (Fedora/Arch)" ;;
+    *) echo "install $1" ;;
+  esac
+}
+
+detect_browser() {
+  case $BROWSER in
+    chrome) for b in /opt/google/chrome/google-chrome google-chrome google-chrome-stable; do
+              p=$(command -v "$b" 2>/dev/null) && { echo "$p"; return; }; done ;;
+    chromium) for b in chromium chromium-browser; do
+              p=$(command -v "$b" 2>/dev/null) && { echo "$p"; return; }; done ;;
+    "") BROWSER=chrome; detect_browser && return
+        BROWSER=chromium; detect_browser && return ;;
+    *) die "--browser must be chrome or chromium" ;;
+  esac
+  return 1
+}
+
+# --- desktop integration (menu entry + icon), only for the default profile ---
+data_dir() { echo "${XDG_DATA_HOME:-$HOME/.local/share}"; }
+desktop_wanted() { [ "$PROFILE" = default ] && [ -z "${RCS_NO_DESKTOP:-}" ]; }
+
+write_icon() {
+  d="$(data_dir)/icons/hicolor/scalable/apps"; mkdir -p "$d"
+  cat >"$d/ru-cert-sandbox.svg" <<'SVG'
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect x="4" y="8" width="56" height="46" rx="6" fill="#2b5d8a"/>
+  <rect x="4" y="8" width="56" height="11" rx="5" fill="#1d4368"/>
+  <circle cx="11" cy="13.5" r="2" fill="#e8eef4"/>
+  <circle cx="18" cy="13.5" r="2" fill="#e8eef4"/>
+  <circle cx="25" cy="13.5" r="2" fill="#e8eef4"/>
+  <rect x="8" y="23" width="48" height="27" rx="3" fill="#f4f8fb"/>
+  <path d="M32 25.5 L43 29.5 V37 C43 43 38.5 47.5 32 49.5 C25.5 47.5 21 43 21 37 V29.5 Z" fill="#2e8b57"/>
+  <path d="M27.5 37.5 L31 41 L37 34" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="22" y="56" width="20" height="3" rx="1.5" fill="#1d4368"/>
+</svg>
+SVG
+}
+
+self_path() {
+  sp=$(readlink -f "$0" 2>/dev/null || echo "$0")
+  case $sp in /*) ;; *) sp=$(command -v "$0" || echo "$sp") ;; esac
+  echo "$sp"
+}
+
+desktop_dir_desktop() {
+  desk=""
+  command -v xdg-user-dir >/dev/null 2>&1 && desk=$(xdg-user-dir DESKTOP 2>/dev/null)
+  [ -n "$desk" ] && [ "$desk" != "$HOME" ] || desk="$HOME/Desktop"
+  echo "$desk"
+}
+
+install_desktop() {
+  desktop_wanted || return 0
+  write_icon
+  a="$(data_dir)/applications"; mkdir -p "$a"
+  exe=$(self_path)
+  cat >"$a/ru-cert-sandbox.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Russian Sites Browser
+GenericName=Web Browser for Russian Sites
+Comment=Opens Russian websites that use Mintsifry certificates in a separate, isolated browser; your system and main browser are not changed
+Exec="$exe" open %U
+TryExec=$exe
+Icon=ru-cert-sandbox
+Terminal=false
+Categories=Network;WebBrowser;
+Keywords=russian;certificate;mintsifry;sandbox;
+StartupNotify=true
+Actions=Remove;
+
+[Desktop Action Remove]
+Name=Remove Russian Sites Browser
+Icon=ru-cert-sandbox
+Exec="$exe" remove
+EOF
+  chmod 644 "$a/ru-cert-sandbox.desktop"
+  if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database "$a" >/dev/null 2>&1 || true; fi
+  if [ "$DESKTOP_ICON" = 1 ]; then
+    desk=$(desktop_dir_desktop)
+    mkdir -p "$desk"
+    cp "$a/ru-cert-sandbox.desktop" "$desk/ru-cert-sandbox.desktop"
+    chmod 755 "$desk/ru-cert-sandbox.desktop"
+    if command -v gio >/dev/null 2>&1; then gio set "$desk/ru-cert-sandbox.desktop" metadata::trusted true >/dev/null 2>&1 || true; fi
+    log "desktop icon: $desk/ru-cert-sandbox.desktop"
+  fi
+  log "menu entry: Russian Sites Browser"
+}
+
+remove_desktop() {
+  desktop_wanted || return 0
+  rm -f "$(data_dir)/applications/ru-cert-sandbox.desktop" \
+        "$(data_dir)/icons/hicolor/scalable/apps/ru-cert-sandbox.svg"
+  desk=$(desktop_dir_desktop)
+  rm -f "$desk/ru-cert-sandbox.desktop" "$HOME/Desktop/ru-cert-sandbox.desktop"
+}
+
+cmd_remove() {
+  q="Remove Russian Sites Browser and delete its sandbox?"
+  if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v zenity >/dev/null 2>&1; then
+    zenity --question --title="Russian Sites Browser" --text="$q" || { log "cancelled"; return 0; }
+  elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v kdialog >/dev/null 2>&1; then
+    kdialog --title "Russian Sites Browser" --yesno "$q" || { log "cancelled"; return 0; }
+  elif [ -t 0 ]; then
+    printf '%s [y/N] ' "$q"; read -r ans
+    case $ans in y|Y|yes|YES) ;; *) log "cancelled"; return 0 ;; esac
+  else
+    term=""
+    for t in x-terminal-emulator gnome-terminal konsole xfce4-terminal xterm; do
+      command -v "$t" >/dev/null 2>&1 && { term=$t; break; }
+    done
+    [ -n "$term" ] || die "no way to confirm removal; run: ru-cert-sandbox uninstall"
+    exe=$(self_path)
+    exec "$term" -e sh -c "printf '%s [y/N] ' '$q'; read -r a; case \$a in y|Y|yes) '$exe' uninstall ;; *) echo cancelled ;; esac; printf 'Press Enter to close '; read -r _"
+  fi
+  cmd_uninstall
+}
+
+paths() {
+  case $PROFILE in *[!A-Za-z0-9._-]*|"") die "bad profile name '$PROFILE'" ;; esac
+  P="$BASE/$PROFILE"; PHOME="$P/home"; CERTS="$P/certs"; DB="sql:$PHOME/.pki/nssdb"
+}
+
+pick_fp() { # pick_fp PREFIX WANT_FP: print the cert file whose fingerprint matches
+  for f in "$1".[0-9]*; do
+    if [ -f "$f" ] && [ "$(fp "$f")" = "$2" ]; then cat "$f"; return; fi
+  done
+}
+
+fp() { openssl x509 -in "$1" -noout -fingerprint -sha256 | sed 's/.*=//; s/://g' | tr 'a-f' 'A-F'; }
+
+# to_pem SRC DST: accept PEM or DER
+to_pem() {
+  openssl x509 -in "$1" -out "$2" 2>/dev/null || openssl x509 -inform DER -in "$1" -out "$2" 2>/dev/null \
+    || die "not a certificate: $1"
+}
+
+fetch() { # fetch DST URL...
+  dst=$1; shift
+  for u in "$@"; do curl -fsSL --max-time 30 -o "$dst" "$u" 2>/dev/null && return 0; done
+  return 1
+}
+
+get_certs() {
+  need curl openssl
+  t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+  fetch "$t/r" "$ROOT_URL" || die "cannot download root CA from $ROOT_URL"
+  fetch "$t/s" "$SUB_URL" || die "cannot download Sub CA from $SUB_URL"
+  if [ -n "${RCS_SUBCA2024_FILE:-}" ]; then cp "$RCS_SUBCA2024_FILE" "$t/s24"
+  elif [ "${RCS_SUBCA2024_CDP:-0}" = 1 ] && fetch "$t/s24" "$SUB24_URL1" "$SUB24_URL2"; then :
+  else printf '%s\n' "$SUB24_EMBEDDED" >"$t/s24"
+  fi
+  to_pem "$t/r" "$t/root.pem"; to_pem "$t/s" "$t/sub.pem"; to_pem "$t/s24" "$t/sub24.pem"
+  for pair in "root.pem:$ROOT_FP" "sub.pem:$SUB_FP" "sub24.pem:$SUB24_FP"; do
+    f=${pair%%:*}; want=${pair#*:}; got=$(fp "$t/$f")
+    [ "$got" = "$want" ] || die "fingerprint mismatch for $f: got $got, expected $want; nothing imported"
+  done
+  openssl verify -CAfile "$t/root.pem" "$t/sub.pem" "$t/sub24.pem" >/dev/null || die "Sub CA does not chain to pinned root"
+  mkdir -p "$CERTS"; cp "$t/root.pem" "$t/sub.pem" "$t/sub24.pem" "$CERTS/"
+  rm -rf "$t"; trap - EXIT
+}
+
+import_certs() {
+  for n in "$ROOT_NICK" "$SUB_NICK" "$SUB24_NICK"; do certutil -d "$DB" -D -n "$n" >/dev/null 2>&1 || true; done
+  certutil -d "$DB" -A -n "$ROOT_NICK" -t "C,," -i "$CERTS/root.pem"
+  certutil -d "$DB" -A -n "$SUB_NICK" -t ",," -i "$CERTS/sub.pem"
+  certutil -d "$DB" -A -n "$SUB24_NICK" -t ",," -i "$CERTS/sub24.pem"
+}
+
+cmd_install() {
+  need bwrap certutil curl openssl
+  detect_browser >/dev/null || die "no Chrome or Chromium found (use --browser)"
+  [ -f "$PHOME/.pki/nssdb/cert9.db" ] && die "profile '$PROFILE' already installed at $P (use update-certs)"
+  get_certs
+  mkdir -p "$PHOME/.pki/nssdb"; chmod 700 "$P" "$PHOME"
+  certutil -d "$DB" -N --empty-password
+  import_certs
+  install_desktop
+  log "installed profile '$PROFILE' at $P"
+}
+
+cmd_update() {
+  need certutil curl openssl
+  [ -f "$PHOME/.pki/nssdb/cert9.db" ] || die "profile '$PROFILE' not installed"
+  get_certs; import_certs; log "certificates refreshed for '$PROFILE'"
+}
+
+cmd_status() {
+  log "profile:  $PROFILE"; log "path:     $P"
+  log "browser:  $(detect_browser || echo none)"
+  if [ -f "$PHOME/.pki/nssdb/cert9.db" ]; then
+    need certutil openssl
+    log "certificates:"
+    # Match by fingerprint: NSS returns several certs when a nickname is a prefix of another.
+    for pair in "$ROOT_NICK:$ROOT_FP" "$SUB_NICK:$SUB_FP" "$SUB24_NICK:$SUB24_FP"; do
+      n=${pair%%:*}; want=${pair#*:}
+      if certutil -d "$DB" -L -n "$n" -a 2>/dev/null | awk '
+        /BEGIN CERT/ { c = ""; inb = 1 }
+        inb { c = c $0 "\n" }
+        /END CERT/ { inb = 0; printf "%s", c > (tmp "." ++k) }
+      ' tmp="$P/.st" && pick_fp "$P/.st" "$want" >"$P/.st.pem"; rm -f "$P"/.st.[0-9]*; [ -s "$P/.st.pem" ]; then
+        log "  $n: until $(openssl x509 -in "$P/.st.pem" -noout -enddate | sed 's/notAfter=//')"
+      else log "  $n: MISSING"; fi
+    done; rm -f "$P/.st.pem"
+  else log "state:    not installed"; fi
+}
+
+cmd_check() {
+  [ $# -ge 1 ] || die "check needs HOST"
+  need certutil openssl
+  [ -f "$PHOME/.pki/nssdb/cert9.db" ] || die "profile '$PROFILE' not installed"
+  h=${1%%:*}; port=443; case $1 in *:*) port=${1#*:} ;; esac
+  t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+  openssl s_client -connect "$h:$port" -servername "$h" -showcerts </dev/null 2>/dev/null >"$t/chain" || true
+  awk '/BEGIN CERT/{n++} n>0{print > ("'"$t"'/c" n ".pem")} /END CERT/{}' "$t/chain"
+  [ -s "$t/c1.pem" ] || die "could not fetch certificate from $h:$port"
+  # Work on a throwaway copy so the real store is never modified.
+  mkdir "$t/db"; cp "$PHOME/.pki/nssdb/"*.db "$t/db/"
+  # Only the leaf is added: re-importing server-sent CA certs would reset the pinned root's trust.
+  certutil -d "sql:$t/db" -A -n leaf -t ",," -i "$t/c1.pem"
+  if out=$(certutil -d "sql:$t/db" -V -u V -n leaf 2>&1); then
+    log "$h: VALID against sandbox store ($out)"; rc=0
+  else log "$h: NOT VALID against sandbox store: $out"; rc=2; fi
+  rm -rf "$t"; trap - EXIT; return $rc
+}
+
+cmd_open() {
+  need bwrap
+  [ -f "$PHOME/.pki/nssdb/cert9.db" ] || die "profile '$PROFILE' not installed (run install)"
+  b=$(detect_browser) || die "no Chrome or Chromium found"
+  rb=$(readlink -f "$b"); bdir=${rb%/*}
+  set -- --ro-bind /usr /usr --ro-bind /etc /etc
+  case $bdir in /usr/*) ;; *) set -- "$@" --ro-bind "$bdir" "$bdir" ;; esac
+  for d in bin lib lib64 sbin; do
+    if [ -L "/$d" ]; then set -- "$@" --symlink "usr/$d" "/$d"; elif [ -d "/$d" ]; then set -- "$@" --ro-bind "/$d" "/$d"; fi
+  done
+  set -- "$@" --proc /proc --dev /dev --dev-bind-try /dev/dri /dev/dri --ro-bind-try /sys /sys \
+    --tmpfs /tmp --bind-try /tmp/.X11-unix /tmp/.X11-unix --tmpfs /run \
+    --bind "$PHOME" "$HOME" --setenv HOME "$HOME" --chdir "$HOME" \
+    --unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session \
+    "$rb" --user-data-dir="$HOME/.config/ru-cert-sandbox" \
+    --no-default-browser-check --no-first-run --disable-background-mode
+  [ -n "$URL" ] && set -- "$@" "$URL"
+  # Arguments after -- are passed to the browser (e.g. --headless, --no-sandbox).
+  if [ -n "$EXTRA" ]; then
+    # shellcheck disable=SC2086  # intentional word splitting of browser flags
+    set -- "$@" $EXTRA
+  fi
+  exec bwrap "$@"
+}
+
+cmd_uninstall() {
+  [ -d "$P" ] || { desktop_wanted && [ -f "$(data_dir)/applications/ru-cert-sandbox.desktop" ]; } || die "profile '$PROFILE' not installed"
+  rm -rf "$P"; rmdir "$BASE" 2>/dev/null || true
+  remove_desktop
+  log "removed $P"
+}
+
+CMD=""; URL=""; ARG=""; EXTRA=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    --browser) [ $# -ge 2 ] || die "--browser needs a value"; BROWSER=$2; shift 2 ;;
+    --profile) [ $# -ge 2 ] || die "--profile needs a value"; PROFILE=$2; shift 2 ;;
+    --home) [ $# -ge 2 ] || die "--home needs a value"; BASE=$2; shift 2 ;;
+    --desktop-icon) DESKTOP_ICON=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    --version) echo "$VERSION"; exit 0 ;;
+    --) shift; EXTRA="$*"; break ;;
+    -*) die "unknown option $1" ;;
+    *) if [ -z "$CMD" ]; then CMD=$1; else ARG=$1; fi; shift ;;
+  esac
+done
+paths
+case $CMD in
+  install) cmd_install ;;
+  open) URL=$ARG; cmd_open ;;
+  update-certs) cmd_update ;;
+  status) cmd_status ;;
+  check) [ -n "$ARG" ] || die "check needs HOST"; cmd_check "$ARG" ;;
+  uninstall) cmd_uninstall ;;
+  remove) cmd_remove ;;
+  "") usage; exit 1 ;;
+  *) die "unknown command '$CMD' (see --help)" ;;
+esac
